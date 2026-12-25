@@ -1,0 +1,9 @@
+{
+  "appId": "com.mirror.teleprompter",
+  "appName": "镜面提词器",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#000000",
+    "allowMixedContent": false
+  }
+}
