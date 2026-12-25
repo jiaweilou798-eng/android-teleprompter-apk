@@ -1,4 +1,4 @@
-name: Build Android Teleprompter APK
+name: Build Offline-ASR Android Teleprompter APK
 
 on:
   push:
@@ -24,15 +24,37 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Install dependencies
-        run: npm install
-
-      - name: Initialize & Patch Android Project
+      - name: Install dependencies & Init Capacitor Android
         run: |
+          npm install
           npx cap add android
           node scripts/patch-android.mjs
           npx cap sync android
+
+      - name: Download Sherpa-ONNX Android AAR (v2.0.4)
+        run: |
+          mkdir -p android/app/libs
+          AAR_URL=$(curl -s https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/v2.0.4             | python3 -c "import sys, json, re; assets=json.load(sys.stdin).get('assets', []); urls=[a['browser_download_url'] for a in assets if re.match(r'^sherpa-onnx-[0-9.]+\.aar$', a['name'])]; print(urls[0] if urls else '')")
+          if [ -z "$AAR_URL" ]; then
+            AAR_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar"
+          fi
+          echo "Downloading AAR from: $AAR_URL"
+          curl -fL "$AAR_URL" -o android/app/libs/sherpa-onnx.aar
+          ls -lh android/app/libs/sherpa-onnx.aar
+
+      - name: Download Offline Streaming Chinese Model (Zipformer-ZH-14M)
+        run: |
+          MODEL_DIR="android/app/src/main/assets/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23"
+          mkdir -p "$MODEL_DIR"
+          BASE="https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23/resolve/main"
+          curl -fL "$BASE/encoder-epoch-99-avg-1.int8.onnx" -o "$MODEL_DIR/encoder-epoch-99-avg-1.int8.onnx"
+          curl -fL "$BASE/decoder-epoch-99-avg-1.onnx" -o "$MODEL_DIR/decoder-epoch-99-avg-1.onnx"
+          curl -fL "$BASE/joiner-epoch-99-avg-1.int8.onnx" -o "$MODEL_DIR/joiner-epoch-99-avg-1.int8.onnx"
+          curl -fL "$BASE/tokens.txt" -o "$MODEL_DIR/tokens.txt"
+          ls -lh "$MODEL_DIR"
 
       - name: Build Debug APK
         run: |
@@ -40,9 +62,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK Artifact
+      - name: Upload Offline-ASR APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MirrorTeleprompter-Android-APK
+          name: MirrorTeleprompter-OfflineASR-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
