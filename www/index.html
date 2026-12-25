@@ -1576,45 +1576,44 @@
         } catch (e) {}
       }
 
-      // Native Android SpeechRecognizer callbacks (when running inside APK)
+      // Native Sherpa-ONNX Offline Streaming Chinese ASR callbacks (inside APK)
       window.__onNativeSpeechResult = function (text, isFinal) {
         if (!isRunning || state.mode !== 'voice') return;
         const cleanDisplay = (text || '').trim();
         if (cleanDisplay) {
-          speechText.textContent = '听到：' + cleanDisplay.slice(-18);
+          speechText.textContent = '离线识别：' + cleanDisplay.slice(-18);
           matchSpokenText(cleanDisplay);
         }
       };
 
       window.__onNativeSpeechStatus = function (status, detail) {
         if (!isRunning || state.mode !== 'voice') return;
-        if (status === 'ready') {
+        if (status === 'loading') {
+          statusDot.className = 'status-dot simulating';
+          speechText.textContent = '正在加载离线中文语音模型（首次约1-2秒）…';
+        } else if (status === 'ready') {
           statusDot.className = 'status-dot listening';
-          speechText.textContent = '原生语音已就绪 · 请从高亮处朗读';
-        } else if (status === 'unavailable' || status === 'error_fatal') {
-          showToast('系统语音服务不可用，已自动切换为「本地声控（免网络）」', 3600);
-          stopVoiceRecognition();
-          setMode('vad');
-          startVadAudio();
+          speechText.textContent = '离线中文语音已就绪 · 请从高亮处朗读';
         } else if (status === 'permission_denied') {
-          showToast('请在安卓应用权限中开启麦克风权限', 3500);
+          showToast('请在手机应用权限中允许「麦克风」权限后重试', 3600);
+          stopTeleprompter();
+        } else if (status === 'error_fatal') {
+          showToast('离线语音启动异常：' + (detail || '请检查麦克风权限'), 4000);
           stopTeleprompter();
         }
       };
 
       function startVoiceRecognition() {
-        // Prefer native Android SpeechRecognizer bridge inside APK
         if (window.AndroidSpeech && typeof window.AndroidSpeech.startListening === 'function') {
           lastUtteranceTail = '';
           pendingJump = { pos: -1, count: 0, ts: 0 };
-          statusDot.className = 'status-dot listening';
-          speechText.textContent = '正在启动安卓原生语音识别…';
+          statusDot.className = 'status-dot simulating';
+          speechText.textContent = '正在启动离线中文语音模型…';
           try {
             window.AndroidSpeech.startListening();
           } catch (e) {
-            showToast('原生语音启动失败，已切换为「本地声控」', 3000);
-            setMode('vad');
-            startVadAudio();
+            showToast('离线语音启动失败：' + e.message, 3500);
+            stopTeleprompter();
           }
           return;
         }
