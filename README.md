@@ -1,28 +1,10 @@
-# 镜面口播提词器 · 安卓 APK 打包工程
+# 镜面口播提词器 · 纯离线中文语音跟读版（支持鸿蒙 / 国行安卓）
 
-本项目已将网页版提词器封装为 **Capacitor 安卓工程**，并内置了：
-- **安卓原生语音识别桥接（`MainActivity.java`）**：直接调用手机系统自带或已安装的语音识别服务（支持中文流式实时返回，不依赖 WebView 兼容性），同时支持系统离线语音包；若设备无语音服务则自动降级为**纯离线本地声控**。
-- **沉浸式全屏 + 横竖屏自由旋转 + 屏幕常亮**：录口播期间不息屏、不显示状态栏和底部导航栏。
-- **GitHub Actions 云端一键出 APK**：无需在电脑安装 Android Studio。
+本工程已将开源 **Sherpa-ONNX（v2.0.4）** 与 **Zipformer-ZH-14M 中文流式语音模型** 直接集成进 APK：
+- **彻底脱离谷歌服务与系统语音接口**：在荣耀 V30 Pro（鸿蒙 HarmonyOS）及所有国行安卓手机上，开飞行模式也能实时逐字识别、自动把当前读到的那一句拉回屏幕中心点。
+- **低延迟、防乱跳**：16kHz 实时流式收音 + 单向字符流对齐算法 + 数字与同音字容错 + 阻尼平滑滑动。
 
----
-
-## 最快 3 步拿到 `.apk` 安装包（免装 Android Studio）
-
-1. **上传到 GitHub**：在 GitHub 新建一个仓库（公开或私有均可），把本压缩包解压后的所有文件（包含隐藏目录 `.github/workflows/build-apk.yml`）上传进去。
-2. **等待云端自动编译**：上传完成后，点击仓库顶部的 **Actions** 标签页，能看到 `Build Android Teleprompter APK` 正在自动运行（约 2–3 分钟）。
-3. **下载安装 APK**：编译变绿后点进去，在底部的 **Artifacts** 区域点击 **`MirrorTeleprompter-Android-APK`** 下载，解压出 `app-debug.apk` 发到安卓手机点击安装即可。
-
-> **小提示**：如果手机端希望**断网/飞行模式**也能用「语音跟读」，只需在安卓系统设置 → 语言与输入法 → 语音识别服务里下载中文离线语音包；或者直接切换到提词器底部的 **「本地声控」** 模式（100% 离线、开口就滚、停顿就停）。
-
----
-
-## 本地电脑打包命令（可选，需已装 Node.js 20 + Java 17 + Android SDK）
-
-```bash
-npm install
-npm run android:init
-npm run android:build
-```
-
-生成的安装包路径：`android/app/build/outputs/apk/debug/app-debug.apk`
+## 使用方法（3 步云端出 APK）
+1. 将本压缩包解压后的所有文件（包含 `.github/workflows/build-apk.yml`）覆盖上传到你的 GitHub 仓库。
+2. 打开仓库顶部的 **Actions**，等待 `Build Offline-ASR Android Teleprompter APK` 自动运行完成（约 3–4 分钟，会自动从 GitHub/HuggingFace 拉取模型打进 APK）。
+3. 在底部 **Artifacts** 下载 **`MirrorTeleprompter-OfflineASR-APK`**，解压出 `app-debug.apk` 安装到荣耀 V30 Pro（安装后首次点「开始」等待 1–2 秒加载模型即可离线跟读）。

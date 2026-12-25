@@ -1,7 +1,7 @@
 {
-  "name": "mirror-teleprompter-android",
-  "version": "1.0.0",
-  "description": "Android Mirror Teleprompter with Monotonic Center-Lock Voice Tracking",
+  "name": "mirror-teleprompter-offline-asr",
+  "version": "2.0.0",
+  "description": "Android Mirror Teleprompter with Embedded Sherpa-ONNX Offline Streaming Chinese ASR",
   "private": true,
   "scripts": {
     "android:init": "npx cap add android && node scripts/patch-android.mjs && npx cap sync android",
