@@ -1,0 +1,2197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>镜面口播提词器 · 智能语音跟随版</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: rgba(20, 22, 28, 0.92);
+      --surface-solid: #14161c;
+      --surface-hover: rgba(38, 42, 54, 0.95);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f8fafc;
+      --text-dim: rgba(248, 250, 252, 0.36);
+      --text-read: rgba(248, 250, 252, 0.24);
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+      --amber: #f59e0b;
+      --emerald: #10b981;
+      --rose: #f43f5e;
+      --font-size: 42px;
+      --line-height: 1.55;
+      --side-margin: 10%;
+      --focal-y: 46%;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", sans-serif;
+    }
+
+    /* Main Stage */
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    /* Script Viewport (only this gets mirrored so UI remains readable) */
+    #mirror-layer {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      transition: transform 0.25s ease;
+    }
+
+    #mirror-layer.flip-x {
+      transform: scaleX(-1);
+    }
+
+    #mirror-layer.flip-y {
+      transform: scaleY(-1);
+    }
+
+    #mirror-layer.flip-x.flip-y {
+      transform: scale(-1, -1);
+    }
+
+    #scroll-container {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      scroll-behavior: auto;
+      touch-action: pan-y;
+    }
+
+    #scroll-container::-webkit-scrollbar {
+      display: none;
+    }
+
+    #script-content {
+      padding-left: var(--side-margin);
+      padding-right: var(--side-margin);
+      padding-top: 48vh;
+      padding-bottom: 58vh;
+      font-size: var(--font-size);
+      line-height: var(--line-height);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      word-break: break-word;
+      transition: padding-left 0.15s ease, padding-right 0.15s ease;
+    }
+
+    .script-para {
+      margin: 0 0 0.7em 0;
+    }
+
+    .seg {
+      display: inline;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 2px 4px;
+      margin: 0 1px;
+      cursor: pointer;
+      transition: color 0.22s ease, background-color 0.22s ease, opacity 0.22s ease;
+    }
+
+    .seg:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .seg.is-past {
+      color: var(--text-read);
+    }
+
+    .seg.is-active {
+      color: #ffffff;
+      background: rgba(56, 189, 248, 0.18);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+    }
+
+    .seg.is-upcoming {
+      color: rgba(248, 250, 252, 0.88);
+    }
+
+    .ch {
+      transition: color 0.16s ease;
+    }
+
+    .ch.is-spoken {
+      color: rgba(125, 211, 252, 0.62);
+    }
+
+    .ch.is-cursor {
+      color: #ffffff;
+      text-decoration: underline;
+      text-decoration-color: var(--amber);
+      text-underline-offset: 6px;
+      text-decoration-thickness: 3px;
+    }
+
+    /* Center Focal Guide Overlay */
+    #focal-guide {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: var(--focal-y);
+      transform: translateY(-50%);
+      pointer-events: none;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      height: calc(var(--font-size) * var(--line-height) + 18px);
+      border-top: 1px dashed rgba(245, 158, 11, 0.32);
+      border-bottom: 1px dashed rgba(245, 158, 11, 0.32);
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.08) 0%, rgba(245, 158, 11, 0.02) 15%, rgba(245, 158, 11, 0.02) 85%, rgba(245, 158, 11, 0.08) 100%);
+      transition: opacity 0.2s ease, top 0.15s ease;
+    }
+
+    #focal-guide.hidden-guide {
+      opacity: 0;
+    }
+
+    .focal-arrow {
+      width: 0;
+      height: 0;
+      border-top: 9px solid transparent;
+      border-bottom: 9px solid transparent;
+    }
+
+    .focal-arrow.left {
+      border-left: 12px solid var(--amber);
+      filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.7));
+    }
+
+    .focal-arrow.right {
+      border-right: 12px solid var(--amber);
+      filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.7));
+    }
+
+    /* Top & Bottom Gradient Vignettes for Eye Comfort */
+    .vignette-top, .vignette-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 18%;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .vignette-top {
+      top: 0;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0) 100%);
+    }
+    .vignette-bottom {
+      bottom: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0) 100%);
+    }
+
+    /* Top Status Bar */
+    #top-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px 14px;
+      background: linear-gradient(to bottom, rgba(10, 12, 16, 0.92), rgba(10, 12, 16, 0));
+      transition: transform 0.28s ease, opacity 0.28s ease;
+    }
+
+    .chrome-hidden #top-bar {
+      transform: translateY(-110%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .bar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .bar-group::-webkit-scrollbar { display: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn:hover {
+      background: var(--surface-hover);
+    }
+
+    .btn.active {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--accent);
+      color: #7dd3fc;
+    }
+
+    .btn.active-amber {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--amber);
+      color: #fcd34d;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #031522;
+      font-weight: 700;
+    }
+
+    .btn.primary.running {
+      background: var(--rose);
+      border-color: var(--rose);
+      color: #ffffff;
+    }
+
+    .btn-icon {
+      width: 38px;
+      padding: 0;
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    /* Live Speech / Mic Pill */
+    #speech-pill {
+      position: absolute;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%);
+      z-index: 25;
+      max-width: min(92vw, 560px);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(15, 18, 25, 0.86);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+      color: #e2e8f0;
+      transition: bottom 0.28s ease, opacity 0.25s ease;
+    }
+
+    .chrome-hidden #speech-pill {
+      bottom: 18px;
+    }
+
+    #speech-pill.hidden-pill {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #64748b;
+      flex-shrink: 0;
+    }
+
+    .status-dot.listening {
+      background: var(--emerald);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.25);
+      animation: pulse-dot 1.4s infinite;
+    }
+
+    .status-dot.simulating {
+      background: var(--amber);
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.25);
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.7; }
+    }
+
+    #speech-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 340px;
+    }
+
+    /* Volume Meter inside pill */
+    #vol-bar-wrap {
+      width: 68px;
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.14);
+      overflow: hidden;
+      display: none;
+      flex-shrink: 0;
+    }
+    #vol-bar-wrap.show { display: block; }
+    #vol-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--emerald);
+      transition: width 0.06s linear;
+    }
+
+    /* Bottom Control Dock */
+    #bottom-dock {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      padding: 10px 14px max(12px, env(safe-area-inset-bottom)) 14px;
+      background: linear-gradient(to top, rgba(10, 12, 16, 0.96) 65%, rgba(10, 12, 16, 0));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform 0.28s ease, opacity 0.28s ease;
+    }
+
+    .chrome-hidden #bottom-dock {
+      transform: translateY(115%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      max-width: 960px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .mode-tabs {
+      display: flex;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .mode-tab.active {
+      background: rgba(56, 189, 248, 0.22);
+      color: #e0f2fe;
+    }
+
+    .quick-sliders {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex: 1;
+      justify-content: center;
+      min-width: 0;
+    }
+
+    .mini-slider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+      min-width: 0;
+    }
+
+    .mini-slider input[type="range"] {
+      width: 90px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* Progress Bar */
+    #progress-track {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    #progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--emerald));
+      transition: width 0.15s ease;
+    }
+
+    /* Floating Mini Reveal Button when Chrome is Hidden */
+    #reveal-fab {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      right: 12px;
+      z-index: 35;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .chrome-hidden #reveal-fab {
+      opacity: 0.72;
+      pointer-events: auto;
+    }
+
+    /* Countdown Overlay */
+    #countdown-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px);
+    }
+
+    #countdown-overlay.show {
+      display: flex;
+    }
+
+    #countdown-num {
+      font-size: 120px;
+      font-weight: 800;
+      color: var(--accent);
+      text-shadow: 0 0 36px var(--accent-glow);
+      animation: pop-in 0.35s ease;
+    }
+
+    @keyframes pop-in {
+      from { transform: scale(1.4); opacity: 0.2; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    /* Slide-over Settings Drawer & Script Modal */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .backdrop.open {
+      display: flex;
+    }
+
+    .panel {
+      width: 100%;
+      max-width: 560px;
+      max-height: 88vh;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .panel-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .setting-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .setting-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: #cbd5e1;
+    }
+
+    .setting-val {
+      color: var(--accent);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .setting-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .info-box {
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+
+    /* Script Editor Specific */
+    #script-textarea {
+      width: 100%;
+      min-height: 240px;
+      resize: vertical;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0d12;
+      color: #f8fafc;
+      padding: 12px 14px;
+      font-size: 15px;
+      line-height: 1.65;
+      font-family: inherit;
+      user-select: text;
+      outline: none;
+    }
+
+    #script-textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .script-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #94a3b8;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .panel-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 80;
+      padding: 9px 16px;
+      border-radius: 10px;
+      background: rgba(20, 24, 32, 0.95);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Responsive tweaks for portrait mobile vs landscape */
+    @media (max-width: 680px) {
+      .hide-sm { display: none; }
+      .quick-sliders { display: none; }
+      .btn { padding: 0 9px; height: 36px; font-size: 12px; }
+      .btn-icon { width: 36px; padding: 0; }
+      .mode-tab { padding: 6px 8px; font-size: 11.5px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      #top-bar { padding-top: 6px; padding-bottom: 6px; }
+      #bottom-dock { padding-top: 6px; padding-bottom: 6px; }
+      #speech-pill { bottom: 64px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <!-- Mirrored Script Layer -->
+    <div id="mirror-layer">
+      <div id="scroll-container" aria-label="提词文本区域">
+        <div id="script-content"></div>
+      </div>
+    </div>
+
+    <!-- Vignettes -->
+    <div class="vignette-top"></div>
+    <div class="vignette-bottom"></div>
+
+    <!-- Center Focal Guide -->
+    <div id="focal-guide">
+      <div class="focal-arrow left"></div>
+      <div class="focal-arrow right"></div>
+    </div>
+
+    <!-- Top Toolbar -->
+    <header id="top-bar">
+      <div class="bar-group">
+        <button id="btn-edit" class="btn" title="编辑口播文案">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>文案</span>
+        </button>
+        <button id="btn-mirror-x" class="btn" title="水平镜像（分光镜提词器专用）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M8 7l-5 5 5 5"/><path d="M16 7l5 5-5 5"/></svg>
+          <span>镜像</span>
+        </button>
+        <button id="btn-mirror-y" class="btn hide-sm" title="上下翻转">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18"/><path d="M7 8l5-5 5 5"/><path d="M7 16l5 5 5-5"/></svg>
+          <span>上下翻</span>
+        </button>
+        <button id="btn-sim" class="btn" title="模拟口播跟读，无需麦克风即可测试中心点定位">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>模拟跟读</span>
+        </button>
+      </div>
+
+      <div class="bar-group">
+        <button id="btn-hide-chrome" class="btn btn-icon" title="隐藏工具栏（沉浸录屏）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C7 20 2.73 16.11 1 12c.73-1.69 1.79-3.22 3.11-4.5"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c5 0 9.27 3.89 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
+        <button id="btn-fullscreen" class="btn btn-icon" title="全屏切换">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+        <button id="btn-settings" class="btn" title="字体、速度、边距与语音设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>设置</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating Reveal Button (shown when toolbar hidden) -->
+    <button id="reveal-fab" class="btn" title="显示控制栏">显示控制栏</button>
+
+    <!-- Live Speech Status Pill -->
+    <div id="speech-pill" class="hidden-pill">
+      <span id="status-dot" class="status-dot"></span>
+      <span id="speech-text">点击「开始」启动提词</span>
+      <div id="vol-bar-wrap"><div id="vol-bar-fill"></div></div>
+    </div>
+
+    <!-- Bottom Control Dock -->
+    <footer id="bottom-dock">
+      <div id="progress-track" title="点击或拖动进度">
+        <div id="progress-fill"></div>
+      </div>
+
+      <div class="dock-row">
+        <!-- Mode Switcher -->
+        <div class="mode-tabs" role="tablist" aria-label="跟随模式">
+          <button class="mode-tab active" data-mode="voice" role="tab" aria-selected="true">语音跟读</button>
+          <button class="mode-tab" data-mode="vad" role="tab" aria-selected="false">本地声控</button>
+          <button class="mode-tab" data-mode="auto" role="tab" aria-selected="false">匀速滚动</button>
+        </div>
+
+        <!-- Quick Sliders (Visible on wider screens / landscape) -->
+        <div class="quick-sliders">
+          <label class="mini-slider">
+            <span>字号</span>
+            <input id="quick-font" type="range" min="22" max="84" value="42" />
+          </label>
+          <label class="mini-slider">
+            <span>速度</span>
+            <input id="quick-speed" type="range" min="10" max="180" value="58" />
+          </label>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="bar-group">
+          <button id="btn-prev" class="btn btn-icon" title="上一句（中心对齐）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <button id="btn-next" class="btn btn-icon" title="下一句（中心对齐）">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button id="btn-reset" class="btn btn-icon" title="回到开头">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          </button>
+          <button id="btn-play" class="btn primary">
+            <svg id="play-icon" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span id="play-label">开始</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Countdown Overlay -->
+    <div id="countdown-overlay">
+      <div id="countdown-num">3</div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="backdrop" role="dialog" aria-modal="true" aria-label="提词器设置">
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">提词器参数设置</h2>
+          <button id="close-settings" class="btn btn-icon" title="关闭">✕</button>
+        </div>
+        <div class="panel-body">
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>字体大小</span>
+              <span id="val-font" class="setting-val">42px</span>
+            </div>
+            <input id="set-font" type="range" min="22" max="88" value="42" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>流动速度（匀速 / 声控模式）</span>
+              <span id="val-speed" class="setting-val">58 px/s</span>
+            </div>
+            <input id="set-speed" type="range" min="10" max="180" value="58" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>左右留白（防止分光镜边缘眼神漂移）</span>
+              <span id="val-margin" class="setting-val">10%</span>
+            </div>
+            <input id="set-margin" type="range" min="2" max="34" value="10" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>中心阅读线位置（对齐摄像头高度）</span>
+              <span id="val-focal" class="setting-val">46%</span>
+            </div>
+            <input id="set-focal" type="range" min="24" max="68" value="46" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>行距</span>
+              <span id="val-line" class="setting-val">1.55</span>
+            </div>
+            <input id="set-line" type="range" min="1.25" max="2.2" step="0.05" value="1.55" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>本地声控灵敏度（说话触发阈值）</span>
+              <span id="val-vad" class="setting-val">18%</span>
+            </div>
+            <input id="set-vad" type="range" min="4" max="60" value="18" />
+          </div>
+
+          <div class="toggle-grid">
+            <button id="opt-mirror-x" class="btn">水平镜像：关</button>
+            <button id="opt-mirror-y" class="btn">上下翻转：关</button>
+            <button id="opt-guide" class="btn active">中心标线：开</button>
+            <button id="opt-countdown" class="btn active">3秒倒计时：开</button>
+            <button id="opt-allow-jump" class="btn active" style="grid-column: span 2;">跨段跳读：开（连续确认防乱跳）</button>
+          </div>
+
+          <div class="info-box">
+            <strong>三种模式说明：</strong><br />
+            1. <strong>语音跟读</strong>：实时识别你讲到哪一句，自动将该句拉回中心点（支持跳读、口误容错；安卓 Chrome 需可连 Google 语音服务）。<br />
+            2. <strong>本地声控（免谷歌 / 纯离线）</strong>：仅用本地麦克风音量驱动，开口说话就滚、停顿就停，完全不连任何云端服务。<br />
+            3. <strong>匀速滚动</strong>：经典恒速提词；随时轻点任意句子可瞬间跳到中心点。
+          </div>
+        </div>
+        <div class="panel-footer">
+          <button id="btn-reset-settings" class="btn">恢复默认</button>
+          <button id="btn-done-settings" class="btn primary">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Script Editor Modal -->
+    <div id="editor-modal" class="backdrop" role="dialog" aria-modal="true" aria-label="编辑口播文案">
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">编辑口播文案</h2>
+          <button id="close-editor" class="btn btn-icon" title="关闭">✕</button>
+        </div>
+        <div class="panel-body">
+          <div class="preset-chips">
+            <button class="chip" data-preset="demo1">示范：口播干货</button>
+            <button class="chip" data-preset="demo2">示范：好物种草</button>
+            <label class="chip" style="cursor:pointer;">
+              导入 .txt
+              <input id="file-import" type="file" accept=".txt,text/plain" style="display:none;" />
+            </label>
+            <button id="btn-clear-script" class="chip">清空</button>
+          </div>
+          <textarea id="script-textarea" placeholder="把你的口播文案粘贴在这里，按句号或换行自动分段，方便语音精准定位到中心点……"></textarea>
+          <div class="script-meta">
+            <span id="script-stats">0 字 · 约 0 秒</span>
+            <span>快捷键：空格开始/暂停 · 上下键切句 · M 镜像 · F 全屏</span>
+          </div>
+        </div>
+        <div class="panel-footer">
+          <button id="btn-cancel-editor" class="btn">取消</button>
+          <button id="btn-save-script" class="btn primary">应用文案</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const PRESETS = {
+        demo1: `大家好，今天用两分钟聊聊为什么很多人拍口播总是眼神发飘，而且录一遍要NG十几次。
+
+其实核心原因就两个：第一，提词器离镜头太远，眼睛一直在左右扫；第二，固定速度的提词器根本跟不上你真实的说话节奏。
+
+你一紧张语速变快，字幕还在慢悠悠往上爬；你想停下来喘口气，文字又已经跑出屏幕了。
+
+所以真正好用的提词器，一定要能跟着你的声音走。不管你是停顿、加语气词，还是临时跳过前面两句，只要你开口读到哪一段，那一句就会稳稳停在屏幕最中心的位置。
+
+现在你可以点击顶部「镜像」测试分光镜反射效果，也可以点击「模拟跟读」或者直接开口说话，体验中心点自动锁定的流畅感。`,
+        demo2: `很多朋友问我，每天在工作室录口播，桌面上最离不开的装备是什么？
+
+不是几万块的相机，而是一块放在镜头正前方的分光镜提词器。
+
+只要把手机放平，打开水平镜像模式，文字就会直接反射在镜头玻璃上。你盯着文字读，观众看到的就是你一直直视镜头的自然眼神。
+
+今天这套流程我已经帮大家全部跑通了，字号、边距、滚动速度都能随时调，横屏竖屏也都能满屏显示。赶紧试试看效果怎么样！`
+      };
+
+      const DEFAULT_STATE = {
+        script: PRESETS.demo1,
+        mode: 'voice', // 'voice' | 'vad' | 'auto'
+        fontSize: 42,
+        speed: 58,
+        margin: 10,
+        focalY: 46,
+        lineHeight: 1.55,
+        vadThreshold: 18,
+        mirrorX: false,
+        mirrorY: false,
+        showGuide: true,
+        countdown: true,
+        allowJump: true
+      };
+
+      const STOP_CHARS = new Set('的得地了是在我你他她它这那哪也就都和与啊呢吧吗哦嗯哈嘛着过把被给让向从到对为以而及或但可会要能说'.split(''));
+
+      // Canonical digit & common Chinese ASR homophone groups so user scripts never stall on typos/numbers
+      const HOMOPHONE_GROUPS = [
+        '的得地', '在再', '那哪', '他她它', '做作坐座', '话画化', '词辞瓷', '已以',
+        '像象相', '须需', '分份', '候后', '常长', '生声', '气汽', '流留', '镜静净',
+        '播波', '录路', '速素', '调条', '效笑', '真针', '正证', '只指直值', '中终',
+        '重种', '注住', '自字', '总纵', '最罪', '两俩2', '零〇0', '一壹1', '二贰2',
+        '三叁3', '四肆4', '五伍5', '六陆6', '七柒7', '八捌8', '九玖9'
+      ];
+      const CANON_MAP = {};
+      HOMOPHONE_GROUPS.forEach(group => {
+        const rep = group[0];
+        for (const ch of group) CANON_MAP[ch] = rep;
+      });
+
+      function canonChar(ch) {
+        const low = ch.toLowerCase();
+        return CANON_MAP[low] || low;
+      }
+
+      let state = Object.assign({}, DEFAULT_STATE);
+      let segments = []; // [{ idx, text, clean, startChar, endChar, el }]
+      let flatText = '';
+      let flatCanon = '';
+      let charToSeg = [];
+      let charEls = [];
+      let charCursor = 0; // monotonic character index in flatText
+      let prevCharCursor = -1;
+      let activeIdx = 0;
+      let prevActiveIdx = -1;
+      let pendingJump = { pos: -1, count: 0, ts: 0 };
+      let lastUtteranceTail = '';
+      let restartTimer = null;
+
+      let isRunning = false;
+      let isSimulating = false;
+      let simTimer = null;
+      let rafId = null;
+      let lastFrameTs = 0;
+      let targetScrollTop = null;
+      let scrollVelocity = 0;
+      let recognition = null;
+      let audioCtx = null;
+      let mediaStream = null;
+      let analyser = null;
+      let vadActive = false;
+      let vadHoldUntil = 0;
+      let wakeLock = null;
+      let toastTimer = null;
+
+      // DOM refs
+      const stage = document.getElementById('stage');
+      const mirrorLayer = document.getElementById('mirror-layer');
+      const scrollContainer = document.getElementById('scroll-container');
+      const scriptContent = document.getElementById('script-content');
+      const focalGuide = document.getElementById('focal-guide');
+      const speechPill = document.getElementById('speech-pill');
+      const statusDot = document.getElementById('status-dot');
+      const speechText = document.getElementById('speech-text');
+      const volBarWrap = document.getElementById('vol-bar-wrap');
+      const volBarFill = document.getElementById('vol-bar-fill');
+      const progressTrack = document.getElementById('progress-track');
+      const progressFill = document.getElementById('progress-fill');
+      const countdownOverlay = document.getElementById('countdown-overlay');
+      const countdownNum = document.getElementById('countdown-num');
+
+      const btnPlay = document.getElementById('btn-play');
+      const playIcon = document.getElementById('play-icon');
+      const playLabel = document.getElementById('play-label');
+      const btnPrev = document.getElementById('btn-prev');
+      const btnNext = document.getElementById('btn-next');
+      const btnReset = document.getElementById('btn-reset');
+      const btnMirrorX = document.getElementById('btn-mirror-x');
+      const btnMirrorY = document.getElementById('btn-mirror-y');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const btnHideChrome = document.getElementById('btn-hide-chrome');
+      const revealFab = document.getElementById('reveal-fab');
+      const btnSim = document.getElementById('btn-sim');
+
+      const settingsModal = document.getElementById('settings-modal');
+      const editorModal = document.getElementById('editor-modal');
+      const scriptTextarea = document.getElementById('script-textarea');
+      const scriptStats = document.getElementById('script-stats');
+
+      const quickFont = document.getElementById('quick-font');
+      const quickSpeed = document.getElementById('quick-speed');
+      const setFont = document.getElementById('set-font');
+      const setSpeed = document.getElementById('set-speed');
+      const setMargin = document.getElementById('set-margin');
+      const setFocal = document.getElementById('set-focal');
+      const setLine = document.getElementById('set-line');
+      const setVad = document.getElementById('set-vad');
+
+      const valFont = document.getElementById('val-font');
+      const valSpeed = document.getElementById('val-speed');
+      const valMargin = document.getElementById('val-margin');
+      const valFocal = document.getElementById('val-focal');
+      const valLine = document.getElementById('val-line');
+      const valVad = document.getElementById('val-vad');
+
+      const optMirrorX = document.getElementById('opt-mirror-x');
+      const optMirrorY = document.getElementById('opt-mirror-y');
+      const optGuide = document.getElementById('opt-guide');
+      const optCountdown = document.getElementById('opt-countdown');
+      const optAllowJump = document.getElementById('opt-allow-jump');
+      const toastEl = document.getElementById('toast');
+
+      function showToast(msg, ms) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms || 2400);
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem('tp_pro_state_v1', JSON.stringify(state));
+        } catch (e) {}
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem('tp_pro_state_v1');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            state = Object.assign({}, DEFAULT_STATE, parsed);
+          }
+        } catch (e) {}
+      }
+
+      function normalizeForMatch(str) {
+        return (str || '')
+          .toLowerCase()
+          .replace(/[^\u4e00-\u9fa5a-z0-9]/g, '');
+      }
+
+      function toCanonicalString(str) {
+        const clean = normalizeForMatch(str);
+        let out = '';
+        for (let i = 0; i < clean.length; i++) {
+          out += canonChar(clean[i]);
+        }
+        return out;
+      }
+
+      function isMatchableChar(ch) {
+        return /[\u4e00-\u9fa5a-z0-9]/i.test(ch);
+      }
+
+      function charWeight(ch) {
+        return STOP_CHARS.has(ch) ? 0.42 : 1.0;
+      }
+
+      // Split any user script (even with little/no punctuation) into clean readable clauses
+      function splitIntoClauses(paraText) {
+        const rawParts = paraText.match(/[^，。！？；：,.!?;:]+[，。！？；：,.!?;:]*/g) || [paraText];
+        const result = [];
+        rawParts.forEach(part => {
+          const trimmed = part.trim();
+          if (!trimmed) return;
+          if (trimmed.length <= 36) {
+            result.push(trimmed);
+          } else {
+            // Chunk very long unpunctuated blocks into ~22-char visual clauses for clean highlighting
+            for (let i = 0; i < trimmed.length; i += 22) {
+              result.push(trimmed.slice(i, i + 22));
+            }
+          }
+        });
+        return result;
+      }
+
+      function renderScript() {
+        scriptContent.innerHTML = '';
+        segments = [];
+        flatText = '';
+        flatCanon = '';
+        charToSeg = [];
+        charEls = [];
+        charCursor = 0;
+        prevCharCursor = -1;
+        activeIdx = 0;
+        prevActiveIdx = -1;
+        pendingJump = { pos: -1, count: 0, ts: 0 };
+
+        const paras = state.script.split(/\n+/).map(p => p.trim()).filter(Boolean);
+        let segIdx = 0;
+
+        paras.forEach(paraText => {
+          const pEl = document.createElement('p');
+          pEl.className = 'script-para';
+          const parts = splitIntoClauses(paraText);
+          parts.forEach(trimmed => {
+            const span = document.createElement('span');
+            span.className = 'seg is-upcoming';
+            span.dataset.idx = String(segIdx);
+
+            const startChar = flatText.length;
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < trimmed.length; i++) {
+              const rawCh = trimmed[i];
+              if (isMatchableChar(rawCh)) {
+                const cSpan = document.createElement('span');
+                cSpan.className = 'ch';
+                cSpan.textContent = rawCh;
+                frag.appendChild(cSpan);
+                const low = rawCh.toLowerCase();
+                flatText += low;
+                flatCanon += canonChar(low);
+                charToSeg.push(segIdx);
+                charEls.push(cSpan);
+              } else {
+                frag.appendChild(document.createTextNode(rawCh));
+              }
+            }
+            const endChar = Math.max(startChar, flatText.length - 1);
+            span.appendChild(frag);
+            pEl.appendChild(span);
+
+            segments.push({
+              idx: segIdx,
+              text: trimmed,
+              clean: normalizeForMatch(trimmed),
+              startChar,
+              endChar,
+              el: span
+            });
+            segIdx++;
+          });
+          scriptContent.appendChild(pEl);
+        });
+
+        updateHighlightVisuals(true);
+        requestAnimationFrame(() => centerAtChar(0, false));
+      }
+
+      // O(1) incremental DOM highlight update for locked 60fps even on 5000+ char user scripts
+      function updateHighlightVisuals(forceFull) {
+        if (forceFull || prevActiveIdx === -1) {
+          for (let i = 0; i < segments.length; i++) {
+            const el = segments[i].el;
+            el.classList.remove('is-past', 'is-active', 'is-upcoming');
+            if (i < activeIdx) el.classList.add('is-past');
+            else if (i === activeIdx) el.classList.add('is-active');
+            else el.classList.add('is-upcoming');
+          }
+          for (let i = 0; i < charEls.length; i++) {
+            charEls[i].classList.remove('is-spoken', 'is-cursor');
+          }
+        } else if (prevActiveIdx !== activeIdx) {
+          const lo = Math.min(prevActiveIdx, activeIdx);
+          const hi = Math.max(prevActiveIdx, activeIdx);
+          for (let i = lo; i <= hi; i++) {
+            if (!segments[i]) continue;
+            const el = segments[i].el;
+            el.classList.remove('is-past', 'is-active', 'is-upcoming');
+            if (i < activeIdx) el.classList.add('is-past');
+            else if (i === activeIdx) el.classList.add('is-active');
+            else el.classList.add('is-upcoming');
+          }
+          // Clear char classes on previous active segment
+          const prevSeg = segments[prevActiveIdx];
+          if (prevSeg) {
+            for (let i = prevSeg.startChar; i <= prevSeg.endChar; i++) {
+              if (charEls[i]) charEls[i].classList.remove('is-spoken', 'is-cursor');
+            }
+          }
+        }
+
+        // Update only chars inside current active segment
+        const curSeg = segments[activeIdx];
+        if (curSeg) {
+          for (let i = curSeg.startChar; i <= curSeg.endChar; i++) {
+            const el = charEls[i];
+            if (!el) continue;
+            el.classList.toggle('is-spoken', i < charCursor);
+            el.classList.toggle('is-cursor', i === charCursor);
+          }
+        }
+
+        prevActiveIdx = activeIdx;
+        prevCharCursor = charCursor;
+
+        const pct = flatText.length > 1 ? (charCursor / (flatText.length - 1)) * 100 : 0;
+        progressFill.style.width = Math.min(100, Math.max(0, pct)).toFixed(1) + '%';
+      }
+
+      function getFocalOffsetPx() {
+        return scrollContainer.clientHeight * (state.focalY / 100);
+      }
+
+      function computeElementCenterScrollTop(el) {
+        if (!el) return 0;
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const elCenterRelative = state.mirrorY
+          ? (containerRect.bottom - (elRect.top + elRect.height / 2))
+          : ((elRect.top + elRect.height / 2) - containerRect.top);
+        return Math.max(0, scrollContainer.scrollTop + elCenterRelative - getFocalOffsetPx());
+      }
+
+      function centerAtChar(cIdx, smooth) {
+        if (!flatText.length) return;
+        const clamped = Math.max(0, Math.min(flatText.length - 1, cIdx));
+        charCursor = clamped;
+        activeIdx = charToSeg[clamped] || 0;
+        updateHighlightVisuals(false);
+
+        // 2-character visual look-ahead so upcoming words glide into center right as eyes reach them
+        const lookAheadIdx = smooth ? Math.min(flatText.length - 1, clamped + 2) : clamped;
+        const targetEl = charEls[lookAheadIdx] || charEls[clamped] || (segments[activeIdx] && segments[activeIdx].el);
+        const dest = computeElementCenterScrollTop(targetEl);
+
+        if (smooth) {
+          // Same-line micro-deadzone (avoid tiny 2-5px jitter when staying on same visual line)
+          if (targetScrollTop === null && Math.abs(dest - scrollContainer.scrollTop) < 7) {
+            return;
+          }
+          targetScrollTop = dest;
+          ensureAnimationLoop();
+        } else {
+          targetScrollTop = null;
+          scrollVelocity = 0;
+          scrollContainer.scrollTop = dest;
+        }
+      }
+
+      function centerSegment(idx, smooth) {
+        if (!segments.length) return;
+        const clamped = Math.max(0, Math.min(segments.length - 1, idx));
+        pendingJump = { pos: -1, count: 0, ts: 0 };
+        lastUtteranceTail = '';
+        centerAtChar(segments[clamped].startChar, smooth);
+      }
+
+      function detectCenterSegmentFromScroll() {
+        if (!segments.length) return;
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const focalClientY = state.mirrorY
+          ? containerRect.bottom - getFocalOffsetPx()
+          : containerRect.top + getFocalOffsetPx();
+        let bestIdx = activeIdx;
+        let bestDist = Infinity;
+        for (let i = 0; i < segments.length; i++) {
+          const r = segments[i].el.getBoundingClientRect();
+          const mid = r.top + r.height / 2;
+          const d = Math.abs(mid - focalClientY);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx !== activeIdx) {
+          activeIdx = bestIdx;
+          charCursor = segments[bestIdx].startChar;
+          updateHighlightVisuals(false);
+        }
+      }
+
+      // Order-preserving Smith-Waterman local alignment with homophone & digit tolerance
+      function runLocalAlign(queryCanon, queryRaw, targetCanonSlice, baseOffset, applyDistPenalty) {
+        const m = queryCanon.length;
+        const n = targetCanonSlice.length;
+        if (m < 2 || n < 2) return null;
+
+        let prevScore = new Float32Array(n + 1);
+        let currScore = new Float32Array(n + 1);
+        let prevMatch = new Uint16Array(n + 1);
+        let currMatch = new Uint16Array(n + 1);
+
+        let best = null;
+
+        for (let i = 1; i <= m; i++) {
+          const qc = queryCanon[i - 1];
+          const w = charWeight(queryRaw[i - 1]);
+          currScore.fill(0);
+          currMatch.fill(0);
+
+          for (let j = 1; j <= n; j++) {
+            const tc = targetCanonSlice[j - 1];
+            const isMatch = qc === tc;
+            const diag = prevScore[j - 1] + (isMatch ? (2.0 * w) : -0.75);
+            const up = prevScore[j] - 0.6;
+            const left = currScore[j - 1] - 0.7;
+
+            let sc = 0;
+            let mc = 0;
+            if (diag >= up && diag >= left && diag > 0) {
+              sc = diag;
+              mc = prevMatch[j - 1] + (isMatch ? 1 : 0);
+            } else if (up >= left && up > 0) {
+              sc = up;
+              mc = prevMatch[j];
+            } else if (left > 0) {
+              sc = left;
+              mc = currMatch[j - 1];
+            }
+
+            currScore[j] = sc;
+            currMatch[j] = mc;
+
+            if (i >= m - 1 && sc > 0 && mc >= 2) {
+              const absEndPos = baseOffset + j - 1;
+              const advance = absEndPos - charCursor;
+              if (advance > 0) {
+                const distPen = applyDistPenalty ? Math.max(0, advance - 8) * 0.13 : 0;
+                const adjScore = sc - distPen;
+                if (!best || adjScore > best.adjScore) {
+                  best = {
+                    absEndPos,
+                    advance,
+                    rawScore: sc,
+                    adjScore,
+                    matchedChars: mc
+                  };
+                }
+              }
+            }
+          }
+
+          const tmpS = prevScore; prevScore = currScore; currScore = tmpS;
+          const tmpM = prevMatch; prevMatch = currMatch; currMatch = tmpM;
+        }
+
+        return best;
+      }
+
+      // Anti-jitter monotonic voice tracking (handles arbitrary user scripts, numbers & homophones)
+      function matchSpokenText(spokenRaw) {
+        const spokenClean = normalizeForMatch(spokenRaw);
+        if (spokenClean.length < 2 || !flatCanon.length) return;
+
+        const queryRaw = spokenClean.slice(-14);
+        const queryCanon = toCanonicalString(queryRaw);
+        if (queryCanon === lastUtteranceTail) return;
+        lastUtteranceTail = queryCanon;
+
+        // 1. Tight forward local window [charCursor - 2, charCursor + 48]
+        const winStart = Math.max(0, charCursor - 2);
+        const winEnd = Math.min(flatCanon.length, charCursor + 48);
+        const localSlice = flatCanon.slice(winStart, winEnd);
+
+        let localHit = runLocalAlign(queryCanon, queryRaw, localSlice, winStart, true);
+
+        // Fast-speech fallback: if 14-char tail had filler words earlier, also check freshest 7 chars
+        if ((!localHit || localHit.adjScore < 2.2) && queryCanon.length > 7) {
+          const shortRaw = queryRaw.slice(-7);
+          const shortCanon = queryCanon.slice(-7);
+          const shortHit = runLocalAlign(shortCanon, shortRaw, localSlice, winStart, true);
+          if (shortHit && (!localHit || shortHit.adjScore > localHit.adjScore)) {
+            localHit = shortHit;
+          }
+        }
+
+        if (localHit) {
+          const neededChars = localHit.advance <= 12 ? 2 : (localHit.advance <= 26 ? 3 : 4);
+          const neededScore = localHit.advance <= 12 ? 2.0 : (localHit.advance <= 26 ? 3.1 : 4.2);
+
+          if (localHit.matchedChars >= neededChars && localHit.adjScore >= neededScore) {
+            pendingJump = { pos: -1, count: 0, ts: 0 };
+            const nextPos = Math.min(flatText.length - 1, localHit.absEndPos);
+            if (nextPos > charCursor) {
+              centerAtChar(nextPos, true);
+            }
+            return;
+          }
+        }
+
+        // 2. Two-frame confirmed paragraph skip
+        if (!state.allowJump || queryCanon.length < 6) return;
+
+        const farStart = Math.min(flatCanon.length, charCursor + 30);
+        if (farStart >= flatCanon.length - 4) return;
+
+        const farSlice = flatCanon.slice(farStart);
+        const farHit = runLocalAlign(queryCanon, queryRaw, farSlice, farStart, false);
+
+        if (farHit && farHit.matchedChars >= 5 && farHit.rawScore >= 7.0) {
+          const now = Date.now();
+          if (
+            pendingJump.pos !== -1 &&
+            now - pendingJump.ts < 3200 &&
+            farHit.absEndPos >= pendingJump.pos - 2 &&
+            farHit.absEndPos <= pendingJump.pos + 20
+          ) {
+            pendingJump = { pos: -1, count: 0, ts: 0 };
+            centerAtChar(farHit.absEndPos, true);
+            showToast('已自动跳转到新段落并锁定中心点', 1600);
+          } else {
+            pendingJump = { pos: farHit.absEndPos, count: 1, ts: now };
+          }
+        }
+      }
+
+      // Critically-damped spring scroll for silky-smooth motion without start-stop lunging
+      function ensureAnimationLoop() {
+        if (rafId !== null) return;
+        lastFrameTs = performance.now();
+        rafId = requestAnimationFrame(stepLoop);
+      }
+
+      function stepLoop(ts) {
+        const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000));
+        lastFrameTs = ts;
+        let keepRunning = false;
+
+        if (targetScrollTop !== null) {
+          const current = scrollContainer.scrollTop;
+          const diff = targetScrollTop - current;
+          if (Math.abs(diff) < 0.7 && Math.abs(scrollVelocity) < 8) {
+            scrollContainer.scrollTop = targetScrollTop;
+            targetScrollTop = null;
+            scrollVelocity = 0;
+          } else {
+            // Critically damped spring (omega = 7.5 rad/s): smooth acceleration & zero overshoot
+            const omega = 7.5;
+            const accel = (diff * omega * omega) - (2 * omega * scrollVelocity);
+            scrollVelocity += accel * dt;
+            // Clamp max glide velocity so large jumps still look smooth & readable
+            const maxVel = Math.max(420, Math.abs(diff) * 4.5);
+            scrollVelocity = Math.max(-maxVel, Math.min(maxVel, scrollVelocity));
+            scrollContainer.scrollTop = current + scrollVelocity * dt;
+            keepRunning = true;
+          }
+        }
+
+        if (isRunning && (state.mode === 'auto' || state.mode === 'vad')) {
+          keepRunning = true;
+          let shouldScroll = state.mode === 'auto';
+          if (state.mode === 'vad' && analyser) {
+            const buf = new Uint8Array(analyser.fftSize);
+            analyser.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (let i = 0; i < buf.length; i++) {
+              const v = (buf[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / buf.length);
+            const levelPct = Math.min(100, Math.round(rms * 320));
+            volBarFill.style.width = levelPct + '%';
+            if (levelPct >= state.vadThreshold) {
+              vadActive = true;
+              vadHoldUntil = ts + 450;
+            } else if (ts > vadHoldUntil) {
+              vadActive = false;
+            }
+            shouldScroll = vadActive;
+            speechText.textContent = vadActive ? '检测到声音 · 跟随滚动中' : '停顿中 · 等待继续说话';
+          }
+
+          if (shouldScroll && targetScrollTop === null) {
+            const maxScroll = scrollContainer.scrollHeight - scrollContainer.clientHeight;
+            if (scrollContainer.scrollTop < maxScroll - 2) {
+              scrollContainer.scrollTop += state.speed * dt;
+              detectCenterSegmentFromScroll();
+            } else {
+              stopTeleprompter();
+              showToast('已滚动到文案结尾');
+              keepRunning = false;
+            }
+          }
+        }
+
+        if (keepRunning) {
+          rafId = requestAnimationFrame(stepLoop);
+        } else {
+          rafId = null;
+        }
+      }
+
+      async function requestWakeLock() {
+        try {
+          if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
+          }
+        } catch (e) {}
+      }
+
+      function releaseWakeLock() {
+        try {
+          if (wakeLock) {
+            wakeLock.release();
+            wakeLock = null;
+          }
+        } catch (e) {}
+      }
+
+      // Native Android SpeechRecognizer callbacks (when running inside APK)
+      window.__onNativeSpeechResult = function (text, isFinal) {
+        if (!isRunning || state.mode !== 'voice') return;
+        const cleanDisplay = (text || '').trim();
+        if (cleanDisplay) {
+          speechText.textContent = '听到：' + cleanDisplay.slice(-18);
+          matchSpokenText(cleanDisplay);
+        }
+      };
+
+      window.__onNativeSpeechStatus = function (status, detail) {
+        if (!isRunning || state.mode !== 'voice') return;
+        if (status === 'ready') {
+          statusDot.className = 'status-dot listening';
+          speechText.textContent = '原生语音已就绪 · 请从高亮处朗读';
+        } else if (status === 'unavailable' || status === 'error_fatal') {
+          showToast('系统语音服务不可用，已自动切换为「本地声控（免网络）」', 3600);
+          stopVoiceRecognition();
+          setMode('vad');
+          startVadAudio();
+        } else if (status === 'permission_denied') {
+          showToast('请在安卓应用权限中开启麦克风权限', 3500);
+          stopTeleprompter();
+        }
+      };
+
+      function startVoiceRecognition() {
+        // Prefer native Android SpeechRecognizer bridge inside APK
+        if (window.AndroidSpeech && typeof window.AndroidSpeech.startListening === 'function') {
+          lastUtteranceTail = '';
+          pendingJump = { pos: -1, count: 0, ts: 0 };
+          statusDot.className = 'status-dot listening';
+          speechText.textContent = '正在启动安卓原生语音识别…';
+          try {
+            window.AndroidSpeech.startListening();
+          } catch (e) {
+            showToast('原生语音启动失败，已切换为「本地声控」', 3000);
+            setMode('vad');
+            startVadAudio();
+          }
+          return;
+        }
+
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          showToast('当前浏览器不支持语音识别，已自动切换为「本地声控」', 3200);
+          setMode('vad');
+          startVadAudio();
+          return;
+        }
+        try {
+          clearTimeout(restartTimer);
+          lastUtteranceTail = '';
+          pendingJump = { pos: -1, count: 0, ts: 0 };
+          recognition = new SR();
+          recognition.lang = 'zh-CN';
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          recognition.maxAlternatives = 1;
+
+          recognition.onstart = () => {
+            statusDot.className = 'status-dot listening';
+            speechText.textContent = '已就绪 · 请从高亮处开口朗读';
+          };
+
+          recognition.onresult = (event) => {
+            let fresh = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              fresh += event.results[i][0].transcript;
+            }
+            if (fresh.trim().length < 4 && event.resultIndex > 0) {
+              const prevText = event.results[event.resultIndex - 1][0].transcript || '';
+              fresh = prevText.slice(-6) + fresh;
+            }
+            const cleanDisplay = fresh.trim();
+            if (cleanDisplay) {
+              speechText.textContent = '听到：' + cleanDisplay.slice(-18);
+              matchSpokenText(cleanDisplay);
+            }
+          };
+
+          recognition.onerror = (event) => {
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+              showToast('麦克风权限被拒绝，请在浏览器地址栏允许麦克风', 3500);
+              stopTeleprompter();
+            } else if (event.error === 'network') {
+              showToast('无法连接浏览器语音服务，已自动切换为「本地声控（免网络）」', 3800);
+              stopVoiceRecognition();
+              setMode('vad');
+              startVadAudio();
+            }
+          };
+
+          recognition.onend = () => {
+            if (isRunning && state.mode === 'voice') {
+              clearTimeout(restartTimer);
+              restartTimer = setTimeout(() => {
+                if (!isRunning || state.mode !== 'voice' || !recognition) return;
+                lastUtteranceTail = '';
+                try { recognition.start(); } catch (e) {}
+              }, 80);
+            }
+          };
+
+          recognition.start();
+        } catch (e) {
+          showToast('语音识别启动失败，已切换为「本地声控」', 3000);
+          setMode('vad');
+          startVadAudio();
+        }
+      }
+
+      function stopVoiceRecognition() {
+        clearTimeout(restartTimer);
+        if (window.AndroidSpeech && typeof window.AndroidSpeech.stopListening === 'function') {
+          try { window.AndroidSpeech.stopListening(); } catch (e) {}
+        }
+        if (recognition) {
+          try {
+            recognition.onend = null;
+            recognition.stop();
+          } catch (e) {}
+          recognition = null;
+        }
+      }
+
+      async function startVadAudio() {
+        volBarWrap.classList.add('show');
+        statusDot.className = 'status-dot listening';
+        speechText.textContent = '正在启动本地麦克风…';
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            throw new Error('no_mic_api');
+          }
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const AC = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AC();
+          const source = audioCtx.createMediaStreamSource(mediaStream);
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          speechText.textContent = '本地声控就绪 · 说话即滚，停顿即停';
+          ensureAnimationLoop();
+        } catch (e) {
+          showToast('无法访问麦克风，已切换为「匀速滚动」', 3200);
+          stopVadAudio();
+          setMode('auto');
+          speechText.textContent = '匀速自动滚动中';
+          ensureAnimationLoop();
+        }
+      }
+
+      function stopVadAudio() {
+        volBarWrap.classList.remove('show');
+        volBarFill.style.width = '0%';
+        vadActive = false;
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+        }
+        if (audioCtx) {
+          try { audioCtx.close(); } catch (e) {}
+          audioCtx = null;
+        }
+        analyser = null;
+      }
+
+      function runCountdown(callback) {
+        if (!state.countdown) {
+          callback();
+          return;
+        }
+        let n = 3;
+        countdownNum.textContent = String(n);
+        countdownOverlay.classList.add('show');
+        const timer = setInterval(() => {
+          n--;
+          if (n <= 0) {
+            clearInterval(timer);
+            countdownOverlay.classList.remove('show');
+            callback();
+          } else {
+            countdownNum.textContent = String(n);
+            countdownNum.style.animation = 'none';
+            void countdownNum.offsetWidth;
+            countdownNum.style.animation = 'pop-in 0.35s ease';
+          }
+        }, 700);
+      }
+
+      function startTeleprompter() {
+        stopSimulation();
+        runCountdown(() => {
+          isRunning = true;
+          updatePlayButton();
+          requestWakeLock();
+          speechPill.classList.remove('hidden-pill');
+
+          if (state.mode === 'voice') {
+            volBarWrap.classList.remove('show');
+            startVoiceRecognition();
+          } else if (state.mode === 'vad') {
+            startVadAudio();
+          } else {
+            volBarWrap.classList.remove('show');
+            statusDot.className = 'status-dot listening';
+            speechText.textContent = '匀速自动滚动中 · 轻点屏幕暂停';
+            ensureAnimationLoop();
+          }
+        });
+      }
+
+      function stopTeleprompter() {
+        isRunning = false;
+        stopVoiceRecognition();
+        stopVadAudio();
+        releaseWakeLock();
+        updatePlayButton();
+        statusDot.className = 'status-dot';
+        speechPill.classList.add('hidden-pill');
+      }
+
+      function updatePlayButton() {
+        if (isRunning) {
+          btnPlay.classList.add('running');
+          playLabel.textContent = '暂停';
+          playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+        } else {
+          btnPlay.classList.remove('running');
+          playLabel.textContent = '开始';
+          playIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+        }
+      }
+
+      // Simulated streaming voice-follow test (feeds realistic chunks into matchSpokenText)
+      function startSimulation() {
+        if (isRunning) stopTeleprompter();
+        if (isSimulating) {
+          stopSimulation();
+          return;
+        }
+        isSimulating = true;
+        lastUtteranceTail = '';
+        btnSim.classList.add('active-amber');
+        speechPill.classList.remove('hidden-pill');
+        statusDot.className = 'status-dot simulating';
+        volBarWrap.classList.remove('show');
+        showToast('模拟口播已启动：逐词流式对齐，防乱跳锁生效中');
+
+        let simPos = charCursor;
+        const stepSim = () => {
+          if (!isSimulating) return;
+          if (simPos >= flatText.length - 1) {
+            stopSimulation();
+            showToast('模拟跟读完成');
+            return;
+          }
+          const chunkLen = Math.min(5, flatText.length - simPos);
+          const windowStart = Math.max(0, simPos - 4);
+          const spokenChunk = flatText.slice(windowStart, simPos + chunkLen);
+          speechText.textContent = '模拟听到：' + spokenChunk;
+          matchSpokenText(spokenChunk);
+          simPos += chunkLen;
+          simTimer = setTimeout(stepSim, 780);
+        };
+        simTimer = setTimeout(stepSim, 450);
+      }
+
+      function stopSimulation() {
+        isSimulating = false;
+        clearTimeout(simTimer);
+        simTimer = null;
+        btnSim.classList.remove('active-amber');
+        if (!isRunning) {
+          speechPill.classList.add('hidden-pill');
+        }
+      }
+
+      function setMode(mode) {
+        const wasRunning = isRunning;
+        if (wasRunning) stopTeleprompter();
+        state.mode = mode;
+        document.querySelectorAll('.mode-tab').forEach(tab => {
+          const active = tab.dataset.mode === mode;
+          tab.classList.toggle('active', active);
+          tab.setAttribute('aria-selected', String(active));
+        });
+        saveState();
+        if (wasRunning) startTeleprompter();
+      }
+
+      function applyVisualSettings() {
+        const root = document.documentElement.style;
+        root.setProperty('--font-size', state.fontSize + 'px');
+        root.setProperty('--side-margin', state.margin + '%');
+        root.setProperty('--focal-y', state.focalY + '%');
+        root.setProperty('--line-height', String(state.lineHeight));
+
+        mirrorLayer.classList.toggle('flip-x', state.mirrorX);
+        mirrorLayer.classList.toggle('flip-y', state.mirrorY);
+        focalGuide.classList.toggle('hidden-guide', !state.showGuide);
+
+        btnMirrorX.classList.toggle('active', state.mirrorX);
+        btnMirrorY.classList.toggle('active', state.mirrorY);
+
+        quickFont.value = String(state.fontSize);
+        setFont.value = String(state.fontSize);
+        valFont.textContent = state.fontSize + 'px';
+
+        quickSpeed.value = String(state.speed);
+        setSpeed.value = String(state.speed);
+        valSpeed.textContent = state.speed + ' px/s';
+
+        setMargin.value = String(state.margin);
+        valMargin.textContent = state.margin + '%';
+
+        setFocal.value = String(state.focalY);
+        valFocal.textContent = state.focalY + '%';
+
+        setLine.value = String(state.lineHeight);
+        valLine.textContent = state.lineHeight.toFixed(2);
+
+        setVad.value = String(state.vadThreshold);
+        valVad.textContent = state.vadThreshold + '%';
+
+        optMirrorX.textContent = '水平镜像：' + (state.mirrorX ? '开' : '关');
+        optMirrorX.classList.toggle('active', state.mirrorX);
+
+        optMirrorY.textContent = '上下翻转：' + (state.mirrorY ? '开' : '关');
+        optMirrorY.classList.toggle('active', state.mirrorY);
+
+        optGuide.textContent = '中心标线：' + (state.showGuide ? '开' : '关');
+        optGuide.classList.toggle('active', state.showGuide);
+
+        optCountdown.textContent = '3秒倒计时：' + (state.countdown ? '开' : '关');
+        optCountdown.classList.toggle('active', state.countdown);
+
+        optAllowJump.textContent = '跨段跳读：' + (state.allowJump ? '开（连续确认防乱跳）' : '关（严格逐句向前）');
+        optAllowJump.classList.toggle('active', state.allowJump);
+
+        document.querySelectorAll('.mode-tab').forEach(tab => {
+          const active = tab.dataset.mode === state.mode;
+          tab.classList.toggle('active', active);
+          tab.setAttribute('aria-selected', String(active));
+        });
+
+        saveState();
+      }
+
+      function updateEditorStats() {
+        const len = normalizeForMatch(scriptTextarea.value).length;
+        const sec = Math.round((len / 220) * 60);
+        const min = Math.floor(sec / 60);
+        const rem = sec % 60;
+        const dur = min > 0 ? `${min} 分 ${rem} 秒` : `${rem} 秒`;
+        scriptStats.textContent = `${len} 字 · 预计口播 ${dur}`;
+      }
+
+      async function toggleFullscreen() {
+        try {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+            showToast('已进入全屏模式（支持横竖屏旋转）');
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch (e) {
+          stage.classList.toggle('chrome-hidden');
+          showToast(stage.classList.contains('chrome-hidden') ? '已切换沉浸全屏视角' : '已显示控制栏');
+        }
+      }
+
+      // Event Bindings
+      btnPlay.addEventListener('click', () => {
+        if (isRunning) stopTeleprompter();
+        else startTeleprompter();
+      });
+
+      btnPrev.addEventListener('click', () => centerSegment(activeIdx - 1, true));
+      btnNext.addEventListener('click', () => centerSegment(activeIdx + 1, true));
+      btnReset.addEventListener('click', () => {
+        stopSimulation();
+        centerSegment(0, true);
+        showToast('已回到文案开头');
+      });
+
+      btnSim.addEventListener('click', startSimulation);
+
+      btnMirrorX.addEventListener('click', () => {
+        state.mirrorX = !state.mirrorX;
+        applyVisualSettings();
+        showToast(state.mirrorX ? '已开启水平镜像（适配分光镜）' : '已关闭水平镜像');
+      });
+
+      btnMirrorY.addEventListener('click', () => {
+        state.mirrorY = !state.mirrorY;
+        applyVisualSettings();
+        centerAtChar(charCursor, false);
+        showToast(state.mirrorY ? '已开启上下翻转' : '已关闭上下翻转');
+      });
+
+      btnFullscreen.addEventListener('click', toggleFullscreen);
+
+      btnHideChrome.addEventListener('click', () => {
+        stage.classList.add('chrome-hidden');
+        showToast('已隐藏工具栏，点右上角或轻点屏幕可恢复');
+      });
+
+      revealFab.addEventListener('click', () => {
+        stage.classList.remove('chrome-hidden');
+      });
+
+      document.querySelectorAll('.mode-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          setMode(tab.dataset.mode);
+          const labels = {
+            voice: '语音跟读：单向顺序对齐，不乱跳',
+            vad: '本地声控：免谷歌/离线，说话即滚',
+            auto: '匀速滚动：按设定速度平滑流动'
+          };
+          showToast(labels[tab.dataset.mode]);
+        });
+      });
+
+      // Click any sentence to jump and anchor voice tracking there
+      scriptContent.addEventListener('click', (e) => {
+        const segEl = e.target.closest('.seg');
+        if (segEl) {
+          const idx = parseInt(segEl.dataset.idx, 10);
+          if (!Number.isNaN(idx)) {
+            centerSegment(idx, true);
+          }
+        } else if (stage.classList.contains('chrome-hidden')) {
+          stage.classList.remove('chrome-hidden');
+        }
+      });
+
+      scrollContainer.addEventListener('scroll', () => {
+        if (targetScrollTop === null && !isRunning) {
+          detectCenterSegmentFromScroll();
+        }
+      }, { passive: true });
+
+      progressTrack.addEventListener('click', (e) => {
+        if (!flatText.length) return;
+        const rect = progressTrack.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const cIdx = Math.round(ratio * (flatText.length - 1));
+        pendingJump = { pos: -1, count: 0, ts: 0 };
+        centerAtChar(cIdx, true);
+      });
+
+      function bindSlider(el, key, reCenter) {
+        el.addEventListener('input', () => {
+          state[key] = parseFloat(el.value);
+          applyVisualSettings();
+          if (reCenter) centerAtChar(charCursor, false);
+        });
+      }
+      bindSlider(quickFont, 'fontSize', true);
+      bindSlider(setFont, 'fontSize', true);
+      bindSlider(quickSpeed, 'speed', false);
+      bindSlider(setSpeed, 'speed', false);
+      bindSlider(setMargin, 'margin', true);
+      bindSlider(setFocal, 'focalY', true);
+      bindSlider(setLine, 'lineHeight', true);
+      bindSlider(setVad, 'vadThreshold', false);
+
+      document.getElementById('btn-settings').addEventListener('click', () => {
+        settingsModal.classList.add('open');
+      });
+      document.getElementById('close-settings').addEventListener('click', () => {
+        settingsModal.classList.remove('open');
+      });
+      document.getElementById('btn-done-settings').addEventListener('click', () => {
+        settingsModal.classList.remove('open');
+      });
+      settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) settingsModal.classList.remove('open');
+      });
+
+      optMirrorX.addEventListener('click', () => {
+        state.mirrorX = !state.mirrorX;
+        applyVisualSettings();
+      });
+      optMirrorY.addEventListener('click', () => {
+        state.mirrorY = !state.mirrorY;
+        applyVisualSettings();
+        centerAtChar(charCursor, false);
+      });
+      optGuide.addEventListener('click', () => {
+        state.showGuide = !state.showGuide;
+        applyVisualSettings();
+      });
+      optCountdown.addEventListener('click', () => {
+        state.countdown = !state.countdown;
+        applyVisualSettings();
+      });
+      optAllowJump.addEventListener('click', () => {
+        state.allowJump = !state.allowJump;
+        applyVisualSettings();
+      });
+
+      document.getElementById('btn-reset-settings').addEventListener('click', () => {
+        const keepScript = state.script;
+        state = Object.assign({}, DEFAULT_STATE, { script: keepScript });
+        applyVisualSettings();
+        centerAtChar(charCursor, false);
+        showToast('已恢复默认参数');
+      });
+
+      document.getElementById('btn-edit').addEventListener('click', () => {
+        if (isRunning) stopTeleprompter();
+        scriptTextarea.value = state.script;
+        updateEditorStats();
+        editorModal.classList.add('open');
+      });
+      document.getElementById('close-editor').addEventListener('click', () => {
+        editorModal.classList.remove('open');
+      });
+      document.getElementById('btn-cancel-editor').addEventListener('click', () => {
+        editorModal.classList.remove('open');
+      });
+      editorModal.addEventListener('click', (e) => {
+        if (e.target === editorModal) editorModal.classList.remove('open');
+      });
+      scriptTextarea.addEventListener('input', updateEditorStats);
+
+      document.querySelectorAll('[data-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.preset;
+          if (PRESETS[key]) {
+            scriptTextarea.value = PRESETS[key];
+            updateEditorStats();
+          }
+        });
+      });
+
+      document.getElementById('btn-clear-script').addEventListener('click', () => {
+        scriptTextarea.value = '';
+        updateEditorStats();
+        scriptTextarea.focus();
+      });
+
+      document.getElementById('file-import').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          scriptTextarea.value = String(reader.result || '');
+          updateEditorStats();
+          showToast('已导入文本文案');
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('btn-save-script').addEventListener('click', () => {
+        const txt = scriptTextarea.value.trim();
+        if (!txt) {
+          showToast('请先输入或粘贴口播文案');
+          return;
+        }
+        state.script = txt;
+        saveState();
+        renderScript();
+        editorModal.classList.remove('open');
+        showToast('文案已更新并定位到第一句');
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (editorModal.classList.contains('open') || settingsModal.classList.contains('open')) {
+          if (e.key === 'Escape') {
+            editorModal.classList.remove('open');
+            settingsModal.classList.remove('open');
+          }
+          return;
+        }
+        if (e.code === 'Space' || e.key === 'Enter') {
+          e.preventDefault();
+          if (isRunning) stopTeleprompter();
+          else startTeleprompter();
+        } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+          e.preventDefault();
+          centerSegment(activeIdx + 1, true);
+        } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          centerSegment(activeIdx - 1, true);
+        } else if (e.key === 'ArrowRight') {
+          state.speed = Math.min(180, state.speed + 10);
+          applyVisualSettings();
+          showToast('速度：' + state.speed + ' px/s', 1000);
+        } else if (e.key === 'ArrowLeft') {
+          state.speed = Math.max(10, state.speed - 10);
+          applyVisualSettings();
+          showToast('速度：' + state.speed + ' px/s', 1000);
+        } else if (e.key === 'm' || e.key === 'M') {
+          state.mirrorX = !state.mirrorX;
+          applyVisualSettings();
+          showToast(state.mirrorX ? '水平镜像：开' : '水平镜像：关', 1200);
+        } else if (e.key === 'f' || e.key === 'F') {
+          toggleFullscreen();
+        } else if (e.key === 'r' || e.key === 'R') {
+          centerSegment(0, true);
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        centerAtChar(charCursor, false);
+      });
+
+      // Init
+      loadState();
+      applyVisualSettings();
+      renderScript();
+    })();
+  </script>
+</body>
+</html>
