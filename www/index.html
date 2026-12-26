@@ -464,23 +464,87 @@
       cursor: pointer;
     }
 
-    /* Progress Bar */
-    #progress-track {
+    /* Draggable Progress Slider */
+    .progress-wrap {
       width: 100%;
       max-width: 960px;
       margin: 0 auto;
-      height: 4px;
-      border-radius: 99px;
-      background: rgba(255, 255, 255, 0.12);
-      overflow: hidden;
-      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
 
-    #progress-fill {
-      height: 100%;
-      width: 0%;
+    #progress-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 24px;
+      background: transparent;
+      cursor: pointer;
+      margin: 0;
+      touch-action: none;
+    }
+
+    #progress-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 99px;
+      background: linear-gradient(
+        to right,
+        var(--accent) 0%,
+        var(--emerald) var(--prog-pct, 0%),
+        rgba(255, 255, 255, 0.16) var(--prog-pct, 0%),
+        rgba(255, 255, 255, 0.16) 100%
+      );
+    }
+
+    #progress-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+      margin-top: -7px;
+      transition: transform 0.12s ease;
+    }
+
+    #progress-slider:active::-webkit-slider-thumb {
+      transform: scale(1.22);
+      border-color: var(--amber);
+      box-shadow: 0 0 14px rgba(245, 158, 11, 0.8);
+    }
+
+    #progress-slider::-moz-range-track {
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    #progress-slider::-moz-range-progress {
+      height: 6px;
+      border-radius: 99px;
       background: linear-gradient(90deg, var(--accent), var(--emerald));
-      transition: width 0.15s ease;
+    }
+
+    #progress-slider::-moz-range-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+    }
+
+    #progress-pct-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+      min-width: 38px;
+      text-align: right;
+      flex-shrink: 0;
     }
 
     /* Floating Mini Reveal Button when Chrome is Hidden */
@@ -789,8 +853,9 @@
 
     <!-- Bottom Control Dock -->
     <footer id="bottom-dock">
-      <div id="progress-track" title="点击或拖动进度">
-        <div id="progress-fill"></div>
+      <div class="progress-wrap" title="拖动滑块快速定位口播进度">
+        <input id="progress-slider" type="range" min="0" max="1000" value="0" aria-label="口播进度滑块" />
+        <span id="progress-pct-label">0%</span>
       </div>
 
       <div class="dock-row">
@@ -898,7 +963,7 @@
             <button id="opt-mirror-y" class="btn">上下翻转：关</button>
             <button id="opt-guide" class="btn active">中心标线：开</button>
             <button id="opt-countdown" class="btn active">3秒倒计时：开</button>
-            <button id="opt-allow-jump" class="btn active" style="grid-column: span 2;">跨段跳读：开（连续确认防乱跳）</button>
+            <button id="opt-allow-jump" class="btn" style="grid-column: span 2;">自动远距跨段跳读：关（防重复词乱跳·推荐）</button>
           </div>
 
           <div class="info-box">
@@ -985,18 +1050,18 @@
         mirrorY: false,
         showGuide: true,
         countdown: true,
-        allowJump: true
+        allowJump: false
       };
 
       const STOP_CHARS = new Set('的得地了是在我你他她它这那哪也就都和与啊呢吧吗哦嗯哈嘛着过把被给让向从到对为以而及或但可会要能说'.split(''));
 
-      // Canonical digit & common Chinese ASR homophone groups so user scripts never stall on typos/numbers
+      // Common Chinese ASR homophone groups (digit equivalence is handled canonically below)
       const HOMOPHONE_GROUPS = [
         '的得地', '在再', '那哪', '他她它', '做作坐座', '话画化', '词辞瓷', '已以',
-        '像象相', '须需', '分份', '候后', '常长', '生声', '气汽', '流留', '镜静净',
+        '像象相', '须需', '分份', '常长', '生声', '气汽', '流留', '镜静净',
         '播波', '录路', '速素', '调条', '效笑', '真针', '正证', '只指直值', '中终',
-        '重种', '注住', '自字', '总纵', '最罪', '两俩2', '零〇0', '一壹1', '二贰2',
-        '三叁3', '四肆4', '五伍5', '六陆6', '七柒7', '八捌8', '九玖9'
+        '注住', '自字', '总纵', '最罪', '二贰两俩', '零〇', '一壹', '三叁',
+        '四肆', '五伍', '六陆', '七柒', '八捌', '九玖'
       ];
       const CANON_MAP = {};
       HOMOPHONE_GROUPS.forEach(group => {
@@ -1004,9 +1069,14 @@
         for (const ch of group) CANON_MAP[ch] = rep;
       });
 
+      // Arabic digits map to Chinese numerals with 1:1 index alignment to flatText
+      const DIGIT_CANON = { '0': '零', '1': '一', '2': '二', '3': '三', '4': '四', '5': '五', '6': '六', '7': '七', '8': '八', '9': '九' };
+      const CN_DIGITS = new Set(['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']);
+
       function canonChar(ch) {
         const low = ch.toLowerCase();
-        return CANON_MAP[low] || low;
+        const digit = DIGIT_CANON[low] || low;
+        return CANON_MAP[digit] || digit;
       }
 
       let state = Object.assign({}, DEFAULT_STATE);
@@ -1021,6 +1091,7 @@
       let prevActiveIdx = -1;
       let pendingJump = { pos: -1, count: 0, ts: 0 };
       let lastUtteranceTail = '';
+      let noForwardStreak = 0; // consecutive utterances with no forward evidence (unstuck fallback)
       let restartTimer = null;
 
       let isRunning = false;
@@ -1050,8 +1121,9 @@
       const speechText = document.getElementById('speech-text');
       const volBarWrap = document.getElementById('vol-bar-wrap');
       const volBarFill = document.getElementById('vol-bar-fill');
-      const progressTrack = document.getElementById('progress-track');
-      const progressFill = document.getElementById('progress-fill');
+      const progressSlider = document.getElementById('progress-slider');
+      const progressPctLabel = document.getElementById('progress-pct-label');
+      let isDraggingSlider = false;
       const countdownOverlay = document.getElementById('countdown-overlay');
       const countdownNum = document.getElementById('countdown-num');
 
@@ -1105,13 +1177,13 @@
 
       function saveState() {
         try {
-          localStorage.setItem('tp_pro_state_v1', JSON.stringify(state));
+          localStorage.setItem('tp_pro_state_v2', JSON.stringify(state));
         } catch (e) {}
       }
 
       function loadState() {
         try {
-          const raw = localStorage.getItem('tp_pro_state_v1');
+          const raw = localStorage.getItem('tp_pro_state_v2');
           if (raw) {
             const parsed = JSON.parse(raw);
             state = Object.assign({}, DEFAULT_STATE, parsed);
@@ -1127,11 +1199,19 @@
 
       function toCanonicalString(str) {
         const clean = normalizeForMatch(str);
-        let out = '';
-        for (let i = 0; i < clean.length; i++) {
-          out += canonChar(clean[i]);
+        const arr = Array.from(clean, canonChar);
+        // Length-preserving numeral equivalence: 十二 <-> 12 ("一二"), 二十 <-> 20 ("二零")
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] === '十' && (i === 0 || !CN_DIGITS.has(arr[i - 1])) &&
+              i + 1 < arr.length && CN_DIGITS.has(arr[i + 1]) && arr[i + 1] !== '零') {
+            arr[i] = '一';
+          } else if (CN_DIGITS.has(arr[i]) && arr[i] !== '零' &&
+                     arr[i + 1] === '十' &&
+                     (i + 2 >= arr.length || !CN_DIGITS.has(arr[i + 2]))) {
+            arr[i + 1] = '零';
+          }
         }
-        return out;
+        return arr.join('');
       }
 
       function isMatchableChar(ch) {
@@ -1197,7 +1277,6 @@
                 frag.appendChild(cSpan);
                 const low = rawCh.toLowerCase();
                 flatText += low;
-                flatCanon += canonChar(low);
                 charToSeg.push(segIdx);
                 charEls.push(cSpan);
               } else {
@@ -1220,6 +1299,7 @@
           });
           scriptContent.appendChild(pEl);
         });
+        flatCanon = toCanonicalString(flatText);
 
         updateHighlightVisuals(true);
         requestAnimationFrame(() => centerAtChar(0, false));
@@ -1273,7 +1353,12 @@
         prevCharCursor = charCursor;
 
         const pct = flatText.length > 1 ? (charCursor / (flatText.length - 1)) * 100 : 0;
-        progressFill.style.width = Math.min(100, Math.max(0, pct)).toFixed(1) + '%';
+        const clampedPct = Math.min(100, Math.max(0, pct));
+        if (!isDraggingSlider) {
+          progressSlider.value = String(Math.round(clampedPct * 10));
+        }
+        progressSlider.style.setProperty('--prog-pct', clampedPct.toFixed(1) + '%');
+        progressPctLabel.textContent = Math.round(clampedPct) + '%';
       }
 
       function getFocalOffsetPx() {
@@ -1321,6 +1406,7 @@
         const clamped = Math.max(0, Math.min(segments.length - 1, idx));
         pendingJump = { pos: -1, count: 0, ts: 0 };
         lastUtteranceTail = '';
+        noForwardStreak = 0;
         centerAtChar(segments[clamped].startChar, smooth);
       }
 
@@ -1349,7 +1435,8 @@
       }
 
       // Order-preserving Smith-Waterman local alignment with homophone & digit tolerance
-      function runLocalAlign(queryCanon, queryRaw, targetCanonSlice, baseOffset, applyDistPenalty) {
+      function runLocalAlign(queryCanon, queryRaw, targetCanonSlice, baseOffset, mode) {
+        // mode: 'forward' (strictly > charCursor, with distance penalty), 'behind' (<= charCursor + 2), 'far' (strictly > charCursor, no dist penalty)
         const m = queryCanon.length;
         const n = targetCanonSlice.length;
         if (m < 2 || n < 2) return null;
@@ -1393,8 +1480,15 @@
             if (i >= m - 1 && sc > 0 && mc >= 2) {
               const absEndPos = baseOffset + j - 1;
               const advance = absEndPos - charCursor;
-              if (advance > 0) {
-                const distPen = applyDistPenalty ? Math.max(0, advance - 8) * 0.13 : 0;
+
+              if (mode === 'behind') {
+                if (advance <= 2) {
+                  if (!best || sc > best.rawScore) {
+                    best = { absEndPos, advance, rawScore: sc, adjScore: sc, matchedChars: mc };
+                  }
+                }
+              } else if (advance > 0) {
+                const distPen = mode === 'forward' ? Math.max(0, advance - 6) * 0.22 : 0;
                 const adjScore = sc - distPen;
                 if (!best || adjScore > best.adjScore) {
                   best = {
@@ -1416,8 +1510,9 @@
         return best;
       }
 
-      // Anti-jitter monotonic voice tracking (handles arbitrary user scripts, numbers & homophones)
+      // Anti-jitter monotonic voice tracking with Repeat-Behind Guard (prevents jumps on repeated keywords in long scripts)
       function matchSpokenText(spokenRaw) {
+        if (isDraggingSlider) return;
         const spokenClean = normalizeForMatch(spokenRaw);
         if (spokenClean.length < 2 || !flatCanon.length) return;
 
@@ -1426,28 +1521,54 @@
         if (queryCanon === lastUtteranceTail) return;
         lastUtteranceTail = queryCanon;
 
-        // 1. Tight forward local window [charCursor - 2, charCursor + 48]
+        // 0. REPEAT-BEHIND GUARD:
+        // If user pauses, stutters, or repeats a keyword they JUST read (e.g. "语音模型"),
+        // lock cursor in place instead of jumping to another occurrence of that word later in the script!
+        const behindStart = Math.max(0, charCursor - 28);
+        const behindEnd = Math.min(flatCanon.length, charCursor + 3);
+        let behindHit = null;
+        if (behindEnd - behindStart >= 2) {
+          const shortRaw = queryRaw.slice(-8);
+          const shortCanon = queryCanon.slice(-8);
+          behindHit = runLocalAlign(shortCanon, shortRaw, flatCanon.slice(behindStart, behindEnd), behindStart, 'behind');
+        }
+
+        // 1. Tight forward local window [charCursor, charCursor + 26] (~1 to 1.5 clauses ahead)
         const winStart = Math.max(0, charCursor - 2);
-        const winEnd = Math.min(flatCanon.length, charCursor + 48);
+        const winEnd = Math.min(flatCanon.length, charCursor + 26);
         const localSlice = flatCanon.slice(winStart, winEnd);
 
-        let localHit = runLocalAlign(queryCanon, queryRaw, localSlice, winStart, true);
+        let localHit = runLocalAlign(queryCanon, queryRaw, localSlice, winStart, 'forward');
 
-        // Fast-speech fallback: if 14-char tail had filler words earlier, also check freshest 7 chars
+        // Fast-speech fallback on freshest 7 chars inside tight window
         if ((!localHit || localHit.adjScore < 2.2) && queryCanon.length > 7) {
           const shortRaw = queryRaw.slice(-7);
           const shortCanon = queryCanon.slice(-7);
-          const shortHit = runLocalAlign(shortCanon, shortRaw, localSlice, winStart, true);
+          const shortHit = runLocalAlign(shortCanon, shortRaw, localSlice, winStart, 'forward');
           if (shortHit && (!localHit || shortHit.adjScore > localHit.adjScore)) {
             localHit = shortHit;
           }
         }
 
+        noForwardStreak = localHit && localHit.adjScore >= 2.2 ? 0 : noForwardStreak + 1;
+
+        // If user is repeating what they just read AND there isn't a strictly stronger immediate continuation (+1..+8 chars), HOLD!
+        // After 5 consecutive utterances with no forward evidence, release the lock so a manual jump/restart can recover.
+        if (noForwardStreak < 5 && behindHit && behindHit.matchedChars >= 2 && behindHit.rawScore >= 2.6) {
+          const isImmediateContinuation = localHit && localHit.advance <= 22 && localHit.rawScore >= behindHit.rawScore + 2.4 && localHit.matchedChars >= behindHit.matchedChars + 2;
+          if (!isImmediateContinuation) {
+            pendingJump = { pos: -1, count: 0, ts: 0 };
+            return;
+          }
+        }
+
         if (localHit) {
-          const neededChars = localHit.advance <= 12 ? 2 : (localHit.advance <= 26 ? 3 : 4);
-          const neededScore = localHit.advance <= 12 ? 2.0 : (localHit.advance <= 26 ? 3.1 : 4.2);
+          // Scaled evidence: immediate next words advance easily; further jumps inside window need strong multi-word context
+          const neededChars = localHit.advance <= 8 ? 2 : (localHit.advance <= 16 ? 3 : 5);
+          const neededScore = localHit.advance <= 8 ? 2.0 : (localHit.advance <= 16 ? 3.4 : 5.4);
 
           if (localHit.matchedChars >= neededChars && localHit.adjScore >= neededScore) {
+            noForwardStreak = 0;
             pendingJump = { pos: -1, count: 0, ts: 0 };
             const nextPos = Math.min(flatText.length - 1, localHit.absEndPos);
             if (nextPos > charCursor) {
@@ -1457,26 +1578,32 @@
           }
         }
 
-        // 2. Two-frame confirmed paragraph skip
-        if (!state.allowJump || queryCanon.length < 6) return;
+        // 2. Optional far paragraph skip (OFF by default to prevent repeated-keyword jumps in 10-min scripts)
+        if (!state.allowJump || queryCanon.length < 9) return;
 
-        const farStart = Math.min(flatCanon.length, charCursor + 30);
-        if (farStart >= flatCanon.length - 4) return;
+        const farStart = Math.min(flatCanon.length, charCursor + 28);
+        if (farStart >= flatCanon.length - 8) return;
 
         const farSlice = flatCanon.slice(farStart);
-        const farHit = runLocalAlign(queryCanon, queryRaw, farSlice, farStart, false);
+        const farHit = runLocalAlign(queryCanon, queryRaw, farSlice, farStart, 'far');
 
-        if (farHit && farHit.matchedChars >= 5 && farHit.rawScore >= 7.0) {
+        // Require 8+ sequential chars AND 3 consecutive confirmations before allowing a far jump
+        if (farHit && farHit.matchedChars >= 8 && farHit.rawScore >= 11.5) {
           const now = Date.now();
           if (
             pendingJump.pos !== -1 &&
-            now - pendingJump.ts < 3200 &&
+            now - pendingJump.ts < 3500 &&
             farHit.absEndPos >= pendingJump.pos - 2 &&
             farHit.absEndPos <= pendingJump.pos + 20
           ) {
-            pendingJump = { pos: -1, count: 0, ts: 0 };
-            centerAtChar(farHit.absEndPos, true);
-            showToast('已自动跳转到新段落并锁定中心点', 1600);
+            pendingJump.count += 1;
+            pendingJump.pos = farHit.absEndPos;
+            pendingJump.ts = now;
+            if (pendingJump.count >= 3) {
+              pendingJump = { pos: -1, count: 0, ts: 0 };
+              centerAtChar(farHit.absEndPos, true);
+              showToast('已确认跳转到新段落并锁定中心点', 1600);
+            }
           } else {
             pendingJump = { pos: farHit.absEndPos, count: 1, ts: now };
           }
@@ -1606,6 +1733,7 @@
       function startVoiceRecognition() {
         if (window.AndroidSpeech && typeof window.AndroidSpeech.startListening === 'function') {
           lastUtteranceTail = '';
+          noForwardStreak = 0;
           pendingJump = { pos: -1, count: 0, ts: 0 };
           statusDot.className = 'status-dot simulating';
           speechText.textContent = '正在启动离线中文语音模型…';
@@ -1912,7 +2040,7 @@
         optCountdown.textContent = '3秒倒计时：' + (state.countdown ? '开' : '关');
         optCountdown.classList.toggle('active', state.countdown);
 
-        optAllowJump.textContent = '跨段跳读：' + (state.allowJump ? '开（连续确认防乱跳）' : '关（严格逐句向前）');
+        optAllowJump.textContent = '自动远距跨段跳读：' + (state.allowJump ? '开（需长句连续确认）' : '关（防重复词乱跳·推荐）');
         optAllowJump.classList.toggle('active', state.allowJump);
 
         document.querySelectorAll('.mode-tab').forEach(tab => {
@@ -2018,13 +2146,35 @@
         }
       }, { passive: true });
 
-      progressTrack.addEventListener('click', (e) => {
+      function scrubToSliderValue(smooth) {
         if (!flatText.length) return;
-        const rect = progressTrack.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const ratio = Math.max(0, Math.min(1, parseFloat(progressSlider.value) / 1000));
         const cIdx = Math.round(ratio * (flatText.length - 1));
         pendingJump = { pos: -1, count: 0, ts: 0 };
-        centerAtChar(cIdx, true);
+        lastUtteranceTail = '';
+        noForwardStreak = 0;
+        centerAtChar(cIdx, smooth);
+      }
+
+      progressSlider.addEventListener('pointerdown', () => {
+        isDraggingSlider = true;
+      });
+      progressSlider.addEventListener('touchstart', () => {
+        isDraggingSlider = true;
+      }, { passive: true });
+      progressSlider.addEventListener('input', () => {
+        isDraggingSlider = true;
+        scrubToSliderValue(false);
+      });
+      progressSlider.addEventListener('change', () => {
+        scrubToSliderValue(false);
+        isDraggingSlider = false;
+      });
+      window.addEventListener('pointerup', () => {
+        if (isDraggingSlider) isDraggingSlider = false;
+      });
+      window.addEventListener('touchend', () => {
+        if (isDraggingSlider) isDraggingSlider = false;
       });
 
       function bindSlider(el, key, reCenter) {
